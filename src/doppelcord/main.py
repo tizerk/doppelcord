@@ -123,8 +123,10 @@ async def run_app(settings: Settings) -> int:
 def cli() -> None:
     _configure_logging()
     settings = Settings()
+    # SelectorEventLoop avoids Proactor WinError 10054 teardowns and satisfies curl_cffi directly.
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
-        exit_code = asyncio.run(run_app(settings))
+        exit_code = asyncio.run(run_app(settings), loop_factory=loop_factory)
     except KeyboardInterrupt:
         exit_code = 0
     sys.exit(exit_code)

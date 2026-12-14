@@ -143,3 +143,43 @@ async def test_llama_client_raises_on_missing_model_and_empty_draft() -> None:
                 turns=[_turn(2, "Sam", "hi")],
                 channel_kind="dm",
             )
+
+
+async def test_llama_client_falls_back_when_thinking_exhausts_tokens() -> None:
+    seen_thinking_flags: list[bool] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        enable_thinking = bool(body["chat_template_kwargs"]["enable_thinking"])
+        seen_thinking_flags.append(enable_thinking)
+        if enable_thinking:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "length",
+                            "message": {"content": "", "reasoning_content": "still thinking..."},
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "fallback reply"}}]},
+        )
+
+    transport = httpx.MockTransport(handler)
+    async with LlamaClient(
+        base_url="http://localhost:9931/v1",
+        model="gemma-4",
+        enable_thinking=True,
+        transport=transport,
+    ) as client:
+        draft, _ = await client.generate_draft(
+            system_prompt="sys",
+            turns=[_turn(2, "Sam", "hi")],
+            channel_kind="dm",
+        )
+        assert draft == "fallback reply"
+        assert seen_thinking_flags == [True, False]

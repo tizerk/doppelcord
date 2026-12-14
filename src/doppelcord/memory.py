@@ -25,13 +25,18 @@ def _normalize_handle(value: str) -> str:
     return value.strip().lstrip("@").lower()
 
 
-def _parse_notes(raw: Any) -> MemoryEntry | None:
+def _coerce_note_list(raw: Any) -> tuple[str, ...]:
     if isinstance(raw, str):
         text = raw.strip()
-        return MemoryEntry(notes=(text,)) if text else None
-
+        return (text,) if text else ()
     if isinstance(raw, list):
-        notes = tuple(str(item).strip() for item in raw if str(item).strip())
+        return tuple(str(item).strip() for item in raw if str(item).strip())
+    return ()
+
+
+def _parse_notes(raw: Any) -> MemoryEntry | None:
+    if isinstance(raw, (str, list)):
+        notes = _coerce_note_list(raw)
         return MemoryEntry(notes=notes) if notes else None
 
     if isinstance(raw, dict):
@@ -39,12 +44,7 @@ def _parse_notes(raw: Any) -> MemoryEntry | None:
         raw_notes = raw.get("notes")
         if raw_notes is None:
             raw_notes = raw.get("facts")
-        if isinstance(raw_notes, str):
-            notes = (raw_notes.strip(),) if raw_notes.strip() else ()
-        elif isinstance(raw_notes, list):
-            notes = tuple(str(item).strip() for item in raw_notes if str(item).strip())
-        else:
-            notes = ()
+        notes = _coerce_note_list(raw_notes)
         if not notes and not label:
             return None
         return MemoryEntry(notes=notes, label=label)

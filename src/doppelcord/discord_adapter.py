@@ -327,6 +327,13 @@ class DoppelcordClient(discord.Client):
                 exc,
             )
             return
+        except Exception:
+            logger.exception(
+                "Unexpected error drafting reply for %s (%s)",
+                latest.channel_label,
+                latest.channel_id,
+            )
+            return
 
         image_count = sum(len(turn.images) for turn in turns)
         if not self._settings.auto_send:

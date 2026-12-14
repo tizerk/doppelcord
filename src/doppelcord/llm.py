@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from types import TracebackType
 from typing import Any
@@ -9,6 +10,8 @@ from typing import Any
 import httpx
 
 from doppelcord.models import ChannelKind, ChatTurn
+
+logger = logging.getLogger(__name__)
 
 _THOUGHT_TAG_RE = re.compile(
     r"<(?:thought|think)>.*?</(?:thought|think)>",
@@ -142,6 +145,7 @@ class LlamaClient:
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
             timeout=httpx.Timeout(timeout_seconds),
+            limits=httpx.Limits(max_keepalive_connections=0),
             transport=transport,
         )
 
@@ -198,6 +202,18 @@ class LlamaClient:
 
         return self._active_model, models
 
+    async def _post_completion(self, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            response = await self._client.post("/chat/completions", json=body)
+        except httpx.HTTPError as exc:
+            raise LlamaError(f"llama.app request failed: {exc}") from exc
+
+        if response.status_code != 200:
+            raise LlamaError(
+                f"llama.app returned HTTP {response.status_code}: {response.text[:300]}"
+            )
+        return dict(response.json())
+
     async def generate_draft(
         self,
         *,
@@ -226,23 +242,28 @@ class LlamaClient:
             "chat_template_kwargs": {"enable_thinking": self._enable_thinking},
         }
 
-        try:
-            response = await self._client.post("/chat/completions", json=body)
-        except httpx.HTTPError as exc:
-            raise LlamaError(f"llama.app request failed: {exc}") from exc
-
-        if response.status_code != 200:
-            raise LlamaError(
-                f"llama.app returned HTTP {response.status_code}: {response.text[:300]}"
-            )
-
-        data = response.json()
+        data = await self._post_completion(body)
         choices = data.get("choices") or []
         if not choices:
             raise LlamaError("llama.app returned no completion choices.")
 
-        raw_content = (choices[0].get("message") or {}).get("content") or ""
-        draft = clean_draft_text(str(raw_content))
+        message = choices[0].get("message") or {}
+        draft = clean_draft_text(str(message.get("content") or ""))
+        if not draft and self._enable_thinking and message.get("reasoning_content"):
+            logger.warning(
+                "Thinking exhausted LLAMA_MAX_TOKENS=%d; retrying without thinking.",
+                self._max_tokens,
+            )
+            fallback_body = {
+                **body,
+                "chat_template_kwargs": {"enable_thinking": False},
+            }
+            data = await self._post_completion(fallback_body)
+            choices = data.get("choices") or []
+            if choices:
+                message = choices[0].get("message") or {}
+                draft = clean_draft_text(str(message.get("content") or ""))
+
         if not draft:
             raise LlamaError(
                 "llama.app returned an empty draft. If thinking mode is enabled, "
