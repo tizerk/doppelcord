@@ -1,0 +1,9 @@
+.env
+memories.json
+persona.txt
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.log
