@@ -1,7 +1,7 @@
 [project]
 name = "doppelcord"
 version = "0.1.0"
-description = "Local human-in-the-loop Discord DM reply drafter powered by discord.py-self and llama.app"
+description = "Local Discord DM responder powered by discord.py-self and llama.app"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -43,8 +43,7 @@ class Settings(BaseSettings):
 
     debounce_seconds: float = Field(default=3.0, ge=0.0)
     context_message_limit: int = Field(default=12, ge=1, le=50)
-    auto_send: bool = False
-    auto_send_reply: bool = False
+    reply: bool = False
 
     llama_base_url: str = "http://localhost:9931/v1"
     llama_model: str = ""

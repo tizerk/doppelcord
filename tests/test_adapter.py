@@ -11,23 +11,7 @@ from doppelcord.discord_adapter import (
     split_for_discord,
 )
 from doppelcord.llm import LlamaClient
-from doppelcord.models import ChatTurn, DraftItem, IncomingEvent
-from doppelcord.queue import DraftQueue
-
-
-def _draft(text: str = "sounds good") -> DraftItem:
-    return DraftItem(
-        draft_id=1,
-        channel_id=12345,
-        channel_label="Alex",
-        channel_kind="dm",
-        trigger_message_id=999,
-        sender_name="Alex",
-        incoming_text="u free?",
-        context_turns=[],
-        draft_text=text,
-        model="ggml-org/gemma-4-E4B-it-GGUF:Q8_0",
-    )
+from doppelcord.models import ChatTurn, IncomingEvent, SentReply
 
 
 def test_split_for_discord() -> None:
@@ -38,14 +22,13 @@ def test_split_for_discord() -> None:
     assert " ".join(parts) == "one two three four five"
 
 
-async def test_send_draft_routes_plain_and_threaded_reply() -> None:
+async def test_send_reply_routes_plain_and_threaded_reply() -> None:
     settings = Settings(_env_file=None)
     llm = LlamaClient(base_url="http://localhost:9931/v1")
     client = DoppelcordClient(
         settings=settings,
         system_prompt="sys",
         llm_client=llm,
-        draft_queue=DraftQueue(),
     )
 
     fake_message = MagicMock()
@@ -56,10 +39,20 @@ async def test_send_draft_routes_plain_and_threaded_reply() -> None:
     client.get_channel = MagicMock(return_value=fake_channel)
 
     try:
-        await client.send_draft(_draft("first reply"), reply_threaded=False)
+        await client.send_reply(
+            channel_id=12345,
+            trigger_message_id=999,
+            text="first reply",
+            reply_threaded=False,
+        )
         fake_channel.send.assert_awaited_once_with("first reply")
 
-        await client.send_draft(_draft("threaded"), reply_threaded=True)
+        await client.send_reply(
+            channel_id=12345,
+            trigger_message_id=999,
+            text="threaded",
+            reply_threaded=True,
+        )
         fake_channel.fetch_message.assert_awaited_once_with(999)
         fake_message.reply.assert_awaited_once_with("threaded", mention_author=False)
         assert 5002 in client._sent_message_ids
@@ -68,73 +61,64 @@ async def test_send_draft_routes_plain_and_threaded_reply() -> None:
         await llm.aclose()
 
 
-async def test_auto_send_delivers_without_enqueueing() -> None:
-    settings = Settings(
-        _env_file=None,
-        auto_send=True,
-        auto_send_reply=True,
-    )
+async def test_burst_flush_generates_and_sends_reply() -> None:
+    settings = Settings(_env_file=None, reply=True)
     llm = MagicMock(spec=LlamaClient)
-    llm.generate_draft = AsyncMock(return_value=("auto reply", "gemma-4"))
-    queue = DraftQueue()
-    sent_events: list[tuple[DraftItem, list[str]]] = []
+    llm.generate_reply = AsyncMock(return_value=("auto reply", "gemma-4"))
+    sent_events: list[SentReply] = []
     client = DoppelcordClient(
         settings=settings,
         system_prompt="sys",
         llm_client=llm,
-        draft_queue=queue,
-        on_auto_sent=lambda d, c: sent_events.append((d, c)),
+        on_reply_sent=sent_events.append,
     )
     client._fetch_context_turns = AsyncMock(
         return_value=[ChatTurn(2, "Sam", "hey", False, datetime.now(UTC))]
     )
-    client.send_draft = AsyncMock(return_value=["auto reply"])
+    client.send_reply = AsyncMock(return_value=["auto reply"])
 
     event = IncomingEvent(12345, "Sam", "dm", 999, 2, "Sam", "hey")
     await client._handle_burst_flush(event, "hey")
-    assert len(queue) == 0
-    client.send_draft.assert_awaited_once()
-    assert client.send_draft.call_args.kwargs == {"reply_threaded": True}
-    assert len(sent_events) == 1
-
-
-async def test_auto_send_skips_when_newer_message_arrives_during_generation() -> None:
-    settings = Settings(
-        _env_file=None,
-        auto_send=True,
+    client.send_reply.assert_awaited_once_with(
+        channel_id=12345,
+        trigger_message_id=999,
+        text="auto reply",
+        reply_threaded=True,
     )
+    assert len(sent_events) == 1
+    assert sent_events[0].reply_threaded is True
+    assert sent_events[0].chunks == ["auto reply"]
+
+
+async def test_burst_flush_skips_when_newer_message_arrives_during_generation() -> None:
+    settings = Settings(_env_file=None)
     llm = MagicMock(spec=LlamaClient)
-    queue = DraftQueue()
     client = DoppelcordClient(
         settings=settings,
         system_prompt="sys",
         llm_client=llm,
-        draft_queue=queue,
     )
     client._fetch_context_turns = AsyncMock(return_value=[])
-    client.send_draft = AsyncMock(return_value=["stale"])
+    client.send_reply = AsyncMock(return_value=["stale"])
 
     async def slow_generate(**_kwargs):
         # Simulate a newer message arriving in the same channel mid-generation.
         client._channel_versions[12345] = client._channel_versions.get(12345, 0) + 1
         return ("stale reply", "gemma-4")
 
-    llm.generate_draft = AsyncMock(side_effect=slow_generate)
+    llm.generate_reply = AsyncMock(side_effect=slow_generate)
     event = IncomingEvent(12345, "Sam", "dm", 999, 2, "Sam", "hey")
     await client._handle_burst_flush(event, "hey")
-    client.send_draft.assert_not_awaited()
-    assert len(queue) == 0
+    client.send_reply.assert_not_awaited()
 
 
 async def test_on_message_ignores_echo_of_own_sent_message() -> None:
-    settings = Settings(_env_file=None, allowed_channel_ids_raw="12345", auto_send=True)
+    settings = Settings(_env_file=None, allowed_channel_ids_raw="12345")
     llm = LlamaClient(base_url="http://localhost:9931/v1")
-    queue = DraftQueue()
     client = DoppelcordClient(
         settings=settings,
         system_prompt="sys",
         llm_client=llm,
-        draft_queue=queue,
     )
     fake_user = MagicMock()
     fake_user.id = 1
@@ -193,7 +177,6 @@ async def test_fetch_context_turns_selects_latest_user_images_and_skips_errors()
         settings=settings,
         system_prompt="sys",
         llm_client=llm,
-        draft_queue=DraftQueue(),
     )
     fake_user = MagicMock()
     fake_user.id = 1

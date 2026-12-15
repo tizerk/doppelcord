@@ -16,8 +16,7 @@ from doppelcord.debouncer import MessageDebouncer
 from doppelcord.filters import format_message_content, should_handle_message
 from doppelcord.llm import LlamaClient, LlamaError
 from doppelcord.memory import MemoryBank
-from doppelcord.models import ChannelKind, ChatTurn, DraftItem, ImageInput, IncomingEvent
-from doppelcord.queue import DraftQueue
+from doppelcord.models import ChannelKind, ChatTurn, ImageInput, IncomingEvent, SentReply
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +96,7 @@ def classify_channel(channel: Any) -> tuple[ChannelKind | None, str]:
 
 
 class DoppelcordClient(discord.Client):
-    """Listens on configured DMs / Group DMs and queues local LLM reply drafts."""
+    """Listens on configured DMs / Group DMs and sends local LLM replies."""
 
     def __init__(
         self,
@@ -105,16 +104,14 @@ class DoppelcordClient(discord.Client):
         settings: Settings,
         system_prompt: str,
         llm_client: LlamaClient,
-        draft_queue: DraftQueue,
-        on_auto_sent: Callable[[DraftItem, list[str]], None] | None = None,
+        on_reply_sent: Callable[[SentReply], None] | None = None,
     ) -> None:
         super().__init__()
         self._settings = settings
         self._system_prompt = system_prompt
         self._llm = llm_client
-        self._queue = draft_queue
         self._memory = MemoryBank(settings.memory_file)
-        self._on_auto_sent = on_auto_sent
+        self._on_reply_sent = on_reply_sent
         self._channel_versions: dict[int, int] = {}
         self._sent_message_ids: deque[int] = deque(maxlen=100)
         self._debouncer = MessageDebouncer(
@@ -162,12 +159,11 @@ class DoppelcordClient(discord.Client):
             return
 
         allowed = self._settings.allowed_channel_ids
-        # If you manually reply in an allowlisted channel, flag queued drafts as stale.
+        # If you manually reply in an allowlisted channel, invalidate any in-flight generation.
         if message.channel.id in allowed and message.author.id == self.user.id:
             self._channel_versions[message.channel.id] = (
                 self._channel_versions.get(message.channel.id, 0) + 1
             )
-            self._queue.mark_channel_stale(message.channel.id)
             return
 
         kind, label = classify_channel(message.channel)
@@ -190,7 +186,6 @@ class DoppelcordClient(discord.Client):
         self._channel_versions[message.channel.id] = (
             self._channel_versions.get(message.channel.id, 0) + 1
         )
-        self._queue.mark_channel_stale(message.channel.id)
         event = IncomingEvent(
             channel_id=message.channel.id,
             channel_label=label,
@@ -288,40 +283,24 @@ class DoppelcordClient(discord.Client):
 
         return turns
 
-    async def _generate_for_channel(
-        self,
-        *,
-        channel_id: int,
-        channel_kind: ChannelKind,
-        latest_sender_id: int | None,
-        guidance: str | None = None,
-    ) -> tuple[list[ChatTurn], str, str]:
-        turns = await self._fetch_context_turns(channel_id)
-        participant_context = self._memory.format_participant_context(
-            turns=turns,
-            channel_kind=channel_kind,
-            latest_sender_id=latest_sender_id,
-        )
-        draft_text, model_id = await self._llm.generate_draft(
-            system_prompt=self._system_prompt,
-            turns=turns,
-            channel_kind=channel_kind,
-            participant_context=participant_context,
-            guidance=guidance,
-        )
-        return turns, draft_text, model_id
-
     async def _handle_burst_flush(self, latest: IncomingEvent, combined_text: str) -> None:
         version = self._channel_versions.get(latest.channel_id, 0)
         try:
-            turns, draft_text, model_id = await self._generate_for_channel(
-                channel_id=latest.channel_id,
+            turns = await self._fetch_context_turns(latest.channel_id)
+            participant_context = self._memory.format_participant_context(
+                turns=turns,
                 channel_kind=latest.channel_kind,
                 latest_sender_id=latest.author_id,
             )
+            reply_text, model_id = await self._llm.generate_reply(
+                system_prompt=self._system_prompt,
+                turns=turns,
+                channel_kind=latest.channel_kind,
+                participant_context=participant_context,
+            )
         except (discord.HTTPException, LlamaError) as exc:
             logger.error(
-                "Failed to draft reply for %s (%s): %s",
+                "Failed to generate reply for %s (%s): %s",
                 latest.channel_label,
                 latest.channel_id,
                 exc,
@@ -329,91 +308,71 @@ class DoppelcordClient(discord.Client):
             return
         except Exception:
             logger.exception(
-                "Unexpected error drafting reply for %s (%s)",
+                "Unexpected error generating reply for %s (%s)",
                 latest.channel_label,
                 latest.channel_id,
-            )
-            return
-
-        image_count = sum(len(turn.images) for turn in turns)
-        if not self._settings.auto_send:
-            self._queue.enqueue(
-                event=latest,
-                incoming_text=combined_text,
-                context_turns=turns,
-                draft_text=draft_text,
-                model=model_id,
-                image_count=image_count,
             )
             return
 
         if self._channel_versions.get(latest.channel_id, 0) != version:
             logger.info(
-                "Skipping auto-send for %s (%s): newer message arrived during generation",
+                "Skipping send for %s (%s): newer message arrived during generation",
                 latest.channel_label,
                 latest.channel_id,
             )
             return
 
-        draft = DraftItem(
-            draft_id=0,
-            channel_id=latest.channel_id,
-            channel_label=latest.channel_label,
-            channel_kind=latest.channel_kind,
-            trigger_message_id=latest.message_id,
-            sender_id=latest.author_id,
-            sender_name=latest.author_name,
-            incoming_text=combined_text,
-            context_turns=turns,
-            draft_text=draft_text,
-            model=model_id,
-            image_count=image_count,
-        )
+        reply_threaded = self._settings.reply
         try:
-            chunks = await self.send_draft(
-                draft, reply_threaded=self._settings.auto_send_reply
+            chunks = await self.send_reply(
+                channel_id=latest.channel_id,
+                trigger_message_id=latest.message_id,
+                text=reply_text,
+                reply_threaded=reply_threaded,
             )
         except (ValueError, discord.HTTPException) as exc:
             logger.error(
-                "Auto-send failed for %s (%s): %s",
+                "Failed to send reply for %s (%s): %s",
                 latest.channel_label,
                 latest.channel_id,
                 exc,
             )
             return
 
-        draft.status = "sent"
-        if self._on_auto_sent is not None:
-            self._on_auto_sent(draft, chunks)
-        else:
-            logger.info("Auto-sent %d chunk(s) to %s", len(chunks), draft.channel_label)
-
-    async def regenerate_draft(self, draft: DraftItem, guidance: str | None = None) -> DraftItem:
-        """Refresh conversation context and generate a replacement draft text."""
-        turns, draft_text, model_id = await self._generate_for_channel(
-            channel_id=draft.channel_id,
-            channel_kind=draft.channel_kind,
-            latest_sender_id=draft.sender_id or None,
-            guidance=guidance,
+        image_count = sum(len(turn.images) for turn in turns)
+        sent_info = SentReply(
+            channel_label=latest.channel_label,
+            channel_kind=latest.channel_kind,
+            sender_name=latest.author_name,
+            incoming_text=combined_text,
+            chunks=chunks,
+            model=model_id,
+            image_count=image_count,
+            reply_threaded=reply_threaded,
         )
-        draft.context_turns = turns
-        draft.draft_text = draft_text
-        draft.model = model_id
-        draft.image_count = sum(len(turn.images) for turn in turns)
-        draft.stale = False
-        return draft
+        if self._on_reply_sent is not None:
+            self._on_reply_sent(sent_info)
+        else:
+            logger.info("Sent %d chunk(s) to %s", len(chunks), latest.channel_label)
 
-    async def send_draft(self, draft: DraftItem, *, reply_threaded: bool) -> list[str]:
-        """Deliver a draft reply to Discord, splitting only if it exceeds 2,000 characters."""
-        chunks = split_for_discord(draft.draft_text, limit=DISCORD_MAX_MESSAGE_LEN)
+    async def send_reply(
+        self,
+        *,
+        channel_id: int,
+        trigger_message_id: int,
+        text: str,
+        reply_threaded: bool,
+    ) -> list[str]:
+        """Deliver a reply to Discord, splitting only if it exceeds 2,000 characters."""
+        chunks = split_for_discord(text, limit=DISCORD_MAX_MESSAGE_LEN)
         if not chunks:
-            raise ValueError("Cannot send an empty draft.")
+            raise ValueError("Cannot send an empty reply.")
 
-        channel = await self._resolve_channel(draft.channel_id)
+        channel = await self._resolve_channel(channel_id)
 
         first, *rest = chunks
         if reply_threaded:
-            target = await channel.fetch_message(draft.trigger_message_id)
+            target = await channel.fetch_message(trigger_message_id)
             sent = await target.reply(first, mention_author=False)
         else:
             sent = await channel.send(first)

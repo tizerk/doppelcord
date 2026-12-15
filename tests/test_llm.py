@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from doppelcord.llm import LlamaClient, LlamaError, build_chat_messages, clean_draft_text
+from doppelcord.llm import LlamaClient, LlamaError, build_chat_messages, clean_reply_text
 from doppelcord.models import ChatTurn, ImageInput
 
 
@@ -31,11 +31,9 @@ def test_build_chat_messages_merges_and_alternates() -> None:
         turns=turns,
         channel_kind="dm",
         participant_context="You are replying to:\n- Sam (@sam_real)",
-        guidance="say maybe in an hour",
     )
     assert msgs[0]["role"] == "system"
     assert "Sam (@sam_real)" in msgs[0]["content"]
-    assert "say maybe in an hour" in msgs[0]["content"]
     assert [m["role"] for m in msgs[1:]] == ["user", "assistant", "user"]
     assert msgs[1]["content"] == "hey\nu around?"
     assert msgs[3]["content"] == "want to game?"
@@ -75,10 +73,10 @@ def test_build_chat_messages_includes_images_on_user_turns_only() -> None:
     assert msgs[3] == {"role": "user", "content": "thoughts?"}
 
 
-def test_clean_draft_text() -> None:
-    assert clean_draft_text('<thought>plan reply</thought>\n"sounds good!"') == "sounds good!"
-    assert clean_draft_text("<|channel>thought\nhmm<channel|>yeah sure") == "yeah sure"
-    assert clean_draft_text('"a" and "b"') == '"a" and "b"'
+def test_clean_reply_text() -> None:
+    assert clean_reply_text('<thought>plan reply</thought>\n"sounds good!"') == "sounds good!"
+    assert clean_reply_text("<|channel>thought\nhmm<channel|>yeah sure") == "yeah sure"
+    assert clean_reply_text('"a" and "b"') == '"a" and "b"'
 
 
 async def test_llama_client_auto_selects_model_and_generates() -> None:
@@ -107,7 +105,7 @@ async def test_llama_client_auto_selects_model_and_generates() -> None:
         assert model == "ggml-org/gemma-4-E4B-it-GGUF:Q8_0"
         assert models == [model]
 
-        text, used = await client.generate_draft(
+        text, used = await client.generate_reply(
             system_prompt="Casual tone.",
             turns=[_turn(2, "Sam", "want food?")],
             channel_kind="dm",
@@ -117,7 +115,7 @@ async def test_llama_client_auto_selects_model_and_generates() -> None:
         assert captured_body["chat_template_kwargs"] == {"enable_thinking": False}
 
 
-async def test_llama_client_raises_on_missing_model_and_empty_draft() -> None:
+async def test_llama_client_raises_on_missing_model_and_empty_reply() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"data": [{"id": "other-model"}]})
@@ -137,8 +135,8 @@ async def test_llama_client_raises_on_missing_model_and_empty_draft() -> None:
         model="other-model",
         transport=transport,
     ) as client:
-        with pytest.raises(LlamaError, match="empty draft"):
-            await client.generate_draft(
+        with pytest.raises(LlamaError, match="empty reply"):
+            await client.generate_reply(
                 system_prompt="sys",
                 turns=[_turn(2, "Sam", "hi")],
                 channel_kind="dm",
@@ -176,10 +174,10 @@ async def test_llama_client_falls_back_when_thinking_exhausts_tokens() -> None:
         enable_thinking=True,
         transport=transport,
     ) as client:
-        draft, _ = await client.generate_draft(
+        reply, _ = await client.generate_reply(
             system_prompt="sys",
             turns=[_turn(2, "Sam", "hi")],
             channel_kind="dm",
         )
-        assert draft == "fallback reply"
+        assert reply == "fallback reply"
         assert seen_thinking_flags == [True, False]

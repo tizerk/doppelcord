@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 ChannelKind = Literal["dm", "group_dm"]
-DraftStatus = Literal["pending", "sent", "discarded"]
 
 
 @dataclass(slots=True, frozen=True)
@@ -45,22 +44,15 @@ class IncomingEvent:
     content: str
 
 
-@dataclass(slots=True)
-class DraftItem:
-    """Draft reply awaiting human approval in the terminal queue."""
+@dataclass(slots=True, frozen=True)
+class SentReply:
+    """Details of a generated response delivered to Discord."""
 
-    draft_id: int
-    channel_id: int
     channel_label: str
     channel_kind: ChannelKind
-    trigger_message_id: int
     sender_name: str
     incoming_text: str
-    context_turns: list[ChatTurn]
-    draft_text: str
+    chunks: list[str]
     model: str
-    sender_id: int = 0
     image_count: int = 0
-    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    stale: bool = False
-    status: DraftStatus = "pending"
+    reply_threaded: bool = False

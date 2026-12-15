@@ -33,7 +33,6 @@ def build_chat_messages(
     turns: list[ChatTurn],
     channel_kind: ChannelKind,
     participant_context: str | None = None,
-    guidance: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build alternating OpenAI-format messages compatible with strict Jinja templates."""
     has_images = any(turn.images for turn in turns if not turn.is_self)
@@ -46,8 +45,6 @@ def build_chat_messages(
         sys_parts.append(participant_context.strip())
     if has_images:
         sys_parts.append("If images are attached, react naturally to what is shown.")
-    if guidance and guidance.strip():
-        sys_parts.append(f"Additional guidance for this draft: {guidance.strip()}")
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": "\n\n".join(p for p in sys_parts if p)}
@@ -78,7 +75,7 @@ def build_chat_messages(
         else:
             grouped.append((role, [content] if content else [], list(turn_images)))
 
-    # Strict chat templates (including Gemma) expect the first non-system turn to be `user`.
+    # Strict chat templates expect the first non-system turn to be `user`.
     while grouped and grouped[0][0] == "assistant":
         grouped.pop(0)
 
@@ -107,7 +104,7 @@ def build_chat_messages(
     return messages
 
 
-def clean_draft_text(raw: str) -> str:
+def clean_reply_text(raw: str) -> str:
     """Strip reasoning tags, normalize newlines, and unwrap stray surrounding quotes."""
     cleaned = _THOUGHT_TAG_RE.sub("", raw)
     cleaned = _GEMMA_CHANNEL_RE.sub("", cleaned)
@@ -214,16 +211,15 @@ class LlamaClient:
             )
         return dict(response.json())
 
-    async def generate_draft(
+    async def generate_reply(
         self,
         *,
         system_prompt: str,
         turns: list[ChatTurn],
         channel_kind: ChannelKind,
         participant_context: str | None = None,
-        guidance: str | None = None,
     ) -> tuple[str, str]:
-        """Generate a draft reply and return `(draft_text, model_id)`."""
+        """Generate a reply and return `(reply_text, model_id)`."""
         if not self._active_model:
             await self.health_check()
 
@@ -232,7 +228,6 @@ class LlamaClient:
             turns=turns,
             channel_kind=channel_kind,
             participant_context=participant_context,
-            guidance=guidance,
         )
         body: dict[str, Any] = {
             "model": self._active_model,
@@ -248,8 +243,8 @@ class LlamaClient:
             raise LlamaError("llama.app returned no completion choices.")
 
         message = choices[0].get("message") or {}
-        draft = clean_draft_text(str(message.get("content") or ""))
-        if not draft and self._enable_thinking and message.get("reasoning_content"):
+        reply = clean_reply_text(str(message.get("content") or ""))
+        if not reply and self._enable_thinking and message.get("reasoning_content"):
             logger.warning(
                 "Thinking exhausted LLAMA_MAX_TOKENS=%d; retrying without thinking.",
                 self._max_tokens,
@@ -262,13 +257,13 @@ class LlamaClient:
             choices = data.get("choices") or []
             if choices:
                 message = choices[0].get("message") or {}
-                draft = clean_draft_text(str(message.get("content") or ""))
+                reply = clean_reply_text(str(message.get("content") or ""))
 
-        if not draft:
+        if not reply:
             raise LlamaError(
-                "llama.app returned an empty draft. If thinking mode is enabled, "
+                "llama.app returned an empty reply. If thinking mode is enabled, "
                 "try increasing LLAMA_MAX_TOKENS or setting LLAMA_ENABLE_THINKING=false."
             )
 
         model_used = str(data.get("model") or self._active_model)
-        return draft, model_used
+        return reply, model_used
