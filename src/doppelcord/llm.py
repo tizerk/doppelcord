@@ -1,4 +1,4 @@
-"""Async HTTP client for the local llama.app OpenAI-compatible server."""
+"""Async HTTP client for the local llama.app server"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _GEMMA_CHANNEL_RE = re.compile(
 
 
 class LlamaError(RuntimeError):
-    """Raised when llama.app cannot be reached or returns an invalid completion."""
+    """Raised when llama.app cannot be reached or returns an invalid completion"""
 
 
 def build_chat_messages(
@@ -34,7 +34,7 @@ def build_chat_messages(
     channel_kind: ChannelKind,
     participant_context: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Build alternating OpenAI-format messages compatible with strict Jinja templates."""
+    """Build OpenAI-format messages compatible with Jinja templates"""
     has_images = any(turn.images for turn in turns if not turn.is_self)
     sys_parts = [system_prompt.strip()]
     if channel_kind == "group_dm":
@@ -105,7 +105,7 @@ def build_chat_messages(
 
 
 def clean_reply_text(raw: str) -> str:
-    """Strip reasoning tags, normalize newlines, and unwrap stray surrounding quotes."""
+    """Strip reasoning tags, normalize newlines, and unwrap stray surrounding quotes"""
     cleaned = _THOUGHT_TAG_RE.sub("", raw)
     cleaned = _GEMMA_CHANNEL_RE.sub("", cleaned)
     cleaned = cleaned.replace("\r\n", "\n").strip()
@@ -120,7 +120,7 @@ def clean_reply_text(raw: str) -> str:
 
 
 class LlamaClient:
-    """Lightweight async client targeting `llama.app`'s `/v1` HTTP endpoints."""
+    """Lightweight async client targeting `llama.app`'s `/v1` HTTP endpoints"""
 
     def __init__(
         self,
@@ -165,7 +165,7 @@ class LlamaClient:
         await self._client.aclose()
 
     async def health_check(self) -> tuple[str, list[str]]:
-        """Query `/models`, resolve the active model, and return `(active_model, all_models)`."""
+        """Query `/models`, resolve the active model, and return `(active_model, all_models)`"""
         try:
             response = await self._client.get("/models")
         except httpx.HTTPError as exc:
@@ -219,7 +219,7 @@ class LlamaClient:
         channel_kind: ChannelKind,
         participant_context: str | None = None,
     ) -> tuple[str, str]:
-        """Generate a reply and return `(reply_text, model_id)`."""
+        """Generate a reply and return `(reply_text, model_id)`"""
         if not self._active_model:
             await self.health_check()
 

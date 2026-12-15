@@ -1,4 +1,4 @@
-"""Per-channel async debouncer to coalesce rapid bursts of incoming DMs."""
+"""Per-channel async debouncer to coalesce rapid bursts of incoming DMs"""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class _PendingBurst:
 
 
 class MessageDebouncer:
-    """Waits `delay_seconds` after the last message in a channel before flushing."""
+    """Waits `delay_seconds` after the last message in a channel before flushing"""
 
     def __init__(self, delay_seconds: float, on_flush: FlushCallback) -> None:
         self._delay_seconds = delay_seconds
@@ -27,7 +27,7 @@ class MessageDebouncer:
         self._background_tasks: set[asyncio.Task[None]] = set()
 
     def push(self, event: IncomingEvent) -> None:
-        """Record an incoming message and reset that channel's debounce timer."""
+        """Record an incoming message and reset that channel's debounce timer"""
         burst = self._pending.get(event.channel_id)
         if burst is None:
             burst = _PendingBurst(events=[event])
@@ -61,7 +61,7 @@ class MessageDebouncer:
         await self._on_flush(latest, combined_text)
 
     async def cancel_all(self) -> None:
-        """Cancel all pending timers cleanly during shutdown."""
+        """Cancel all pending timers during shutdown"""
         tasks = list(self._background_tasks)
         self._pending.clear()
         for task in tasks:

@@ -1,4 +1,4 @@
-"""Local JSON memory bank providing per-user context notes for drafting replies."""
+"""Local JSON memory bank providing per-user context"""
 
 from __future__ import annotations
 
@@ -15,14 +15,10 @@ logger = logging.getLogger(__name__)
 
 @dataclass(slots=True, frozen=True)
 class MemoryEntry:
-    """Stored context notes associated with a single Discord user."""
+    """Stored context notes associated with a single Discord user"""
 
     notes: tuple[str, ...]
     label: str = ""
-
-
-def _normalize_handle(value: str) -> str:
-    return value.strip().lstrip("@").lower()
 
 
 def _coerce_note_list(raw: Any) -> tuple[str, ...]:
@@ -52,71 +48,42 @@ def _parse_notes(raw: Any) -> MemoryEntry | None:
     return None
 
 
+def _load_entries(path: Path) -> dict[str, MemoryEntry]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Failed to load memory file %s: %s", path, exc)
+        return {}
+
+    if not isinstance(payload, dict):
+        logger.warning("Memory file %s must be a JSON object at top level.", path)
+        return {}
+
+    entries: dict[int, MemoryEntry] = {}
+    for key, value in payload.items():
+        key_str = str(key).strip()
+        if not key_str or key_str.startswith("_"):
+            continue
+        if not key_str.isdigit():
+            logger.warning("Ignoring non-numeric memory key %r; keys must be user IDs.", key)
+            continue
+        entry = _parse_notes(value)
+        if entry is not None:
+            entries[int(key_str)] = entry
+    return entries
+
+
 class MemoryBank:
-    """Reads per-user notes from a local JSON file with automatic reload on change."""
+    """Reads per-user notes from a local JSON file once at startup"""
 
     def __init__(self, path: Path) -> None:
-        self._path = path
-        self._last_mtime_ns: int | None = None
-        self._entries: dict[str, MemoryEntry] = {}
+        self._entries = _load_entries(path)
 
-    def _reload_if_changed(self) -> None:
-        try:
-            stat = self._path.stat()
-        except FileNotFoundError:
-            self._last_mtime_ns = None
-            self._entries = {}
-            return
-        except OSError as exc:
-            logger.warning("Could not stat memory file %s: %s", self._path, exc)
-            return
-
-        if self._last_mtime_ns == stat.st_mtime_ns:
-            return
-
-        try:
-            payload = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("Failed to load memory file %s: %s", self._path, exc)
-            self._last_mtime_ns = stat.st_mtime_ns
-            return
-
-        if not isinstance(payload, dict):
-            logger.warning("Memory file %s must be a JSON object at top level.", self._path)
-            self._last_mtime_ns = stat.st_mtime_ns
-            return
-
-        entries: dict[str, MemoryEntry] = {}
-        for key, value in payload.items():
-            key_str = str(key).strip()
-            if not key_str or key_str.startswith("_"):
-                continue
-            entry = _parse_notes(value)
-            if entry is not None:
-                entries[_normalize_handle(key_str)] = entry
-
-        self._entries = entries
-        self._last_mtime_ns = stat.st_mtime_ns
-
-    def lookup(
-        self,
-        *,
-        author_id: int,
-        username: str = "",
-        display_name: str = "",
-    ) -> MemoryEntry | None:
-        """Look up memory notes by user ID first, then @username, then display name."""
-        self._reload_if_changed()
-        if not self._entries:
-            return None
-
-        for candidate in (str(author_id), username, display_name):
-            if not candidate:
-                continue
-            entry = self._entries.get(_normalize_handle(candidate))
-            if entry is not None:
-                return entry
-        return None
+    def lookup(self, author_id: int) -> MemoryEntry | None:
+        """Look up memory notes by Discord user ID."""
+        return self._entries.get(author_id)
 
     def format_participant_context(
         self,
@@ -125,12 +92,11 @@ class MemoryBank:
         channel_kind: ChannelKind,
         latest_sender_id: int | None = None,
     ) -> str:
-        """Build a system-prompt section identifying non-self participants and their notes."""
+        """Build a system-prompt section identifying non-self participants and their notes"""
         participants: dict[int, ChatTurn] = {}
         for turn in turns:
             if turn.is_self:
                 continue
-            # Keep the most recent turn per user so display name / username stay fresh.
             participants[turn.author_id] = turn
 
         if not participants:
@@ -145,11 +111,7 @@ class MemoryBank:
                 if latest_sender_id is not None and author_id == latest_sender_id
                 else ""
             )
-            entry = self.lookup(
-                author_id=author_id,
-                username=turn.author_username,
-                display_name=turn.author_name,
-            )
+            entry = self.lookup(author_id)
             extra_label = (
                 f" (aka {entry.label})"
                 if entry and entry.label and entry.label.lower() != turn.author_name.lower()

@@ -1,4 +1,4 @@
-"""Core domain models decoupled from Discord and HTTP transports."""
+"""Core domain models"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ ChannelKind = Literal["dm", "group_dm"]
 
 @dataclass(slots=True, frozen=True)
 class ImageInput:
-    """Encoded image attachment passed to a vision-capable local LLM."""
+    """Encoded image attachment passed to a vision-capable local LLM"""
 
     filename: str
     mime_type: str
@@ -20,7 +20,7 @@ class ImageInput:
 
 @dataclass(slots=True, frozen=True)
 class ChatTurn:
-    """Single message in recent conversation context."""
+    """Single message in recent conversation context"""
 
     author_id: int
     author_name: str
@@ -33,7 +33,7 @@ class ChatTurn:
 
 @dataclass(slots=True, frozen=True)
 class IncomingEvent:
-    """Normalized incoming message event emitted by the Discord adapter."""
+    """Normalized incoming message event emitted by the Discord adapter"""
 
     channel_id: int
     channel_label: str
@@ -46,7 +46,7 @@ class IncomingEvent:
 
 @dataclass(slots=True, frozen=True)
 class SentReply:
-    """Details of a generated response delivered to Discord."""
+    """Details of a generated response delivered to Discord"""
 
     channel_label: str
     channel_kind: ChannelKind

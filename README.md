@@ -1,15 +1,16 @@
 # Doppelcord
 
-Local Discord DM responder built with Python, `discord.py-self`, and your local `llama.app` OpenAI-compatible server.
+Aren't you tired of replying to your DMs? With Doppelcord, you don't have to!
 
-> **Warning:** Automating a personal Discord user account via `discord.py-self` violates Discord's Terms of Service and carries a risk of account termination. Keep your `DISCORD_TOKEN` private and never commit `.env`.
+Built with Python, `discord.py-self`, and `llama.app`.
+
+> **Warning:** Automating your Discord user account with `discord.py-self` violates Discord's Terms of Service and can lead to account termination. Use Doppelcord at your own discretion.
 
 ## How It Works
 
-1. Monitors only the channel IDs listed in `ALLOWED_CHANNEL_IDS` (fail-closed if empty), verifying each is a 1:1 DM or Group DM.
-2. Debounces rapid bursts of messages into a single response trigger.
-3. Fetches recent channel context (including up to `MAX_IMAGES_PER_REQUEST` recent PNG/JPEG/WebP/GIF attachments when `LLAMA_ENABLE_VISION=true`), injects matching per-user notes from `memories.json`, and asks `llama.app` (`http://localhost:9931/v1`) to generate a response using `persona.txt`.
-4. Sends the generated response back to Discord (as a threaded inline reply when `REPLY=true`, or a normal message when `REPLY=false`), skipping if a newer message arrived mid-generation.
+1. Monitors the channels listed in `ALLOWED_CHANNEL_IDS` (only DMs)
+2. Fetches recent channel context, injects per-user notes from `memories.json`, and asks `llama.app` (`http://localhost:9931/v1`) to generate a response using `persona.txt`.
+3. Sends the generated response back to Discord (as a reply when `REPLY=true`, or a regular message when `REPLY=false`).
 
 ## Setup (Windows PowerShell)
 
@@ -21,9 +22,9 @@ Copy-Item .env.example .env
 Edit `.env`:
 - Set `DISCORD_TOKEN` to your account token.
 - Set `ALLOWED_CHANNEL_IDS` to one or more comma-separated DM / Group DM channel IDs (enable Discord *Developer Mode* → right-click DM → *Copy Channel ID*).
-- Set `REPLY=true` to send inline replies (`mention_author=False`), or `REPLY=false` for standalone messages.
-- Customize `persona.txt` with your tone instructions (and optional inline few-shot examples).
-- Add per-user notes in `memories.json` (gitignored; see `memories.example.json` for format). Key entries by Discord user ID (recommended) or `@username`—changes reload automatically on the next response without restarting.
+- Set `REPLY=true` to use Discord's reply messages, or `REPLY=false` for regular messages.
+- Customize `persona.txt` with your system prompt (I recommend adding a few examples for better results).
+- Add notes for different users in `memories.json` (see `memories.example.json` for reference). Entries are keyed by user ID.
 
 Ensure `llama.app` is running with your model loaded (e.g. `ggml-org/gemma-4-E4B-it-GGUF:Q8_0`), then run:
 
@@ -33,7 +34,7 @@ uv run python run.py
 
 Press `Ctrl+C` to stop.
 
-## Development Checks
+## Development Tests
 
 ```powershell
 uv run pytest -v

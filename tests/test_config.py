@@ -12,7 +12,7 @@ def test_parse_id_set_valid() -> None:
 
 
 def test_parse_id_set_rejects_non_numeric() -> None:
-    with pytest.raises(ValueError, match="Invalid numeric Discord ID"):
+    with pytest.raises(ValueError, match="Invalid Discord ID"):
         parse_id_set("123,abc")
 
 

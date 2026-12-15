@@ -1,4 +1,4 @@
-"""Typed application settings loaded from environment / .env."""
+"""Application settings loaded from .env"""
 
 from __future__ import annotations
 
@@ -16,20 +16,20 @@ DEFAULT_SYSTEM_PROMPT = (
 
 
 def parse_id_set(raw: str) -> frozenset[int]:
-    """Parse a comma-separated string of numeric Discord snowflake IDs."""
+    """Parse a comma-separated string of numeric Discord IDs"""
     ids: set[int] = set()
     for part in raw.split(","):
         token = part.strip()
         if not token:
             continue
         if not token.isdigit():
-            raise ValueError(f"Invalid numeric Discord ID: {token!r}")
+            raise ValueError(f"Invalid Discord ID: {token!r}")
         ids.add(int(token))
     return frozenset(ids)
 
 
 class Settings(BaseSettings):
-    """Runtime configuration for Doppelcord."""
+    """Runtime config for Doppelcord"""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -61,21 +61,21 @@ class Settings(BaseSettings):
 
     @property
     def allowed_channel_ids(self) -> frozenset[int]:
-        """Allowlisted DM / Group DM channel IDs (empty = none monitored)."""
+        """Allowlisted DM / Group DM channel IDs"""
         return parse_id_set(self.allowed_channel_ids_raw)
 
     @property
     def ignored_user_ids(self) -> frozenset[int]:
-        """User IDs ignored even inside allowlisted channels."""
+        """User IDs that are ignored"""
         return parse_id_set(self.ignored_user_ids_raw)
 
     @property
     def normalized_llama_base_url(self) -> str:
-        """Base URL without trailing slash."""
+        """Base URL without trailing slash"""
         return self.llama_base_url.rstrip("/")
 
     def load_system_prompt(self) -> str:
-        """Resolve the system prompt from inline override or file."""
+        """Resolve the system prompt from inline override or file"""
         inline = self.system_prompt.strip()
         if inline:
             return inline

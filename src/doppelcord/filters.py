@@ -1,4 +1,4 @@
-"""Pure message filtering and normalization helpers."""
+"""Message filtering and normalization helpers"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from doppelcord.models import ChannelKind
 
 
 def format_message_content(content: str, attachment_names: Iterable[str] = ()) -> str:
-    """Combine message text and attachment placeholders cleanly."""
+    """Combine message text and attachment placeholders cleanly"""
     parts: list[str] = []
     cleaned = content.strip()
     if cleaned:
@@ -29,10 +29,7 @@ def should_handle_message(
     ignored_user_ids: frozenset[int],
     normalized_content: str,
 ) -> bool:
-    """Return True only for eligible messages inside configured DM / Group DM channels.
-
-    Fail-closed: if `allowed_channel_ids` is empty, nothing is processed.
-    """
+    """Return True only for eligible messages inside configured DM / Group DM channels"""
     if not allowed_channel_ids or channel_id not in allowed_channel_ids:
         return False
     if author_id == self_user_id:

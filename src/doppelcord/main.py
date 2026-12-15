@@ -1,4 +1,4 @@
-"""CLI entrypoint wiring Settings, llama.app, and discord.py-self."""
+"""CLI entrypoint wiring Settings, llama.app, and discord.py-self"""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _configure_logging() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
-    # Keep HTTPX / discord gateway chatter quiet so terminal output stays readable.
+    # Hide HTTPX / discord gateway chatter so terminal output stays readable
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("discord").setLevel(logging.WARNING)
 
@@ -126,7 +126,7 @@ async def run_app(settings: Settings) -> int:
 def cli() -> None:
     _configure_logging()
     settings = Settings()
-    # SelectorEventLoop avoids Proactor WinError 10054 teardowns and satisfies curl_cffi directly.
+    # SelectorEventLoop avoids Proactor WinError 10054 teardowns and satisfies curl_cffi directly
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
         exit_code = asyncio.run(run_app(settings), loop_factory=loop_factory)

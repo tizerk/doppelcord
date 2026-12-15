@@ -24,7 +24,7 @@ def _turn(
     )
 
 
-def test_memory_bank_matches_id_username_and_formats_context(tmp_path: Path) -> None:
+def test_memory_bank_matches_user_id_and_formats_context(tmp_path: Path) -> None:
     mem_path = tmp_path / "memories.json"
     mem_path.write_text(
         json.dumps(
@@ -34,14 +34,18 @@ def test_memory_bank_matches_id_username_and_formats_context(tmp_path: Path) -> 
                     "name": "Sammy",
                     "notes": ["always late", "blames lag"],
                 },
-                "@maya_handle": ["pineapple pizza fan"],
-                "dave": "single string note",
+                "300": ["pineapple pizza fan"],
+                "400": "single string note",
+                "@ignored_handle": ["should not load"],
             }
         ),
         encoding="utf-8",
     )
 
     bank = MemoryBank(mem_path)
+    assert bank.lookup(200) is not None
+    assert bank.lookup(999) is None
+
     turns = [
         _turn(1, "Me", "yo", username="me", is_self=True),
         _turn(200, "xXSamXx", "on my way", username="sam_real"),
@@ -61,6 +65,7 @@ def test_memory_bank_matches_id_username_and_formats_context(tmp_path: Path) -> 
     assert "  - pineapple pizza fan" in ctx
     assert "- Dave (@dave99)" in ctx
     assert "  - single string note" in ctx
+    assert "should not load" not in ctx
     assert "Me (@me)" not in ctx
 
 
@@ -74,19 +79,4 @@ def test_memory_bank_missing_and_invalid_and_dm_header(tmp_path: Path) -> None:
     bad = tmp_path / "bad.json"
     bad.write_text("{not json", encoding="utf-8")
     bad_bank = MemoryBank(bad)
-    assert bad_bank.lookup(author_id=200, username="sam_real") is None
-
-
-def test_memory_bank_reloads_on_file_update(tmp_path: Path) -> None:
-    mem_path = tmp_path / "memories.json"
-    mem_path.write_text(json.dumps({"200": ["old note"]}), encoding="utf-8")
-    bank = MemoryBank(mem_path)
-    assert bank.lookup(author_id=200).notes == ("old note",)
-
-    # Ensure mtime advances even on coarse filesystem timestamps.
-    mem_path.write_text(json.dumps({"200": ["new note", "second"]}), encoding="utf-8")
-    stat = mem_path.stat()
-    import os
-
-    os.utime(mem_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
-    assert bank.lookup(author_id=200).notes == ("new note", "second")
+    assert bad_bank.lookup(200) is None

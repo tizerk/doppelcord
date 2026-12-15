@@ -1,4 +1,4 @@
-"""discord.py-self adapter scoped strictly to configured private DMs and Group DMs."""
+"""discord.py-self adapter scoped strictly to configured private DMs and Group DMs"""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ _EXTENSION_TO_MIME = {
 
 
 def resolve_image_mime_type(content_type: str | None, filename: str) -> str | None:
-    """Return a supported image MIME type, or None for non-image / unsupported files."""
+    """Return a supported image MIME type, or None for non-image / unsupported files"""
     if content_type:
         mime = content_type.split(";", 1)[0].strip().lower()
         if mime == "image/jpg":
@@ -48,13 +48,13 @@ def resolve_image_mime_type(content_type: str | None, filename: str) -> str | No
 
 
 def encode_image_data_url(raw_bytes: bytes, mime_type: str) -> str:
-    """Encode raw image bytes as an inline base64 data URL."""
+    """Encode raw image bytes as an inline base64 data URL"""
     encoded = base64.b64encode(raw_bytes).decode("ascii")
     return f"data:{mime_type};base64,{encoded}"
 
 
 def split_for_discord(text: str, limit: int = DISCORD_MAX_MESSAGE_LEN) -> list[str]:
-    """Split text into chunks no longer than `limit` characters."""
+    """Split text into chunks no longer than `limit` characters"""
     cleaned = text.strip()
     if not cleaned:
         return []
@@ -77,7 +77,7 @@ def split_for_discord(text: str, limit: int = DISCORD_MAX_MESSAGE_LEN) -> list[s
 
 
 def classify_channel(channel: Any) -> tuple[ChannelKind | None, str]:
-    """Return `(kind, label)` for DM / Group DM channels, or `(None, '')`."""
+    """Return `(kind, label)` for DM / Group DM channels, or `(None, '')`"""
     if isinstance(channel, discord.DMChannel):
         recipient = channel.recipient
         label = recipient.display_name if recipient is not None else f"DM {channel.id}"
@@ -96,7 +96,7 @@ def classify_channel(channel: Any) -> tuple[ChannelKind | None, str]:
 
 
 class DoppelcordClient(discord.Client):
-    """Listens on configured DMs / Group DMs and sends local LLM replies."""
+    """Listens on configured DMs / Group DMs and sends LLM replies"""
 
     def __init__(
         self,
@@ -159,7 +159,7 @@ class DoppelcordClient(discord.Client):
             return
 
         allowed = self._settings.allowed_channel_ids
-        # If you manually reply in an allowlisted channel, invalidate any in-flight generation.
+        # If you manually reply in an allowlisted channel, invalidate any in-flight generation
         if message.channel.id in allowed and message.author.id == self.user.id:
             self._channel_versions[message.channel.id] = (
                 self._channel_versions.get(message.channel.id, 0) + 1
@@ -363,7 +363,7 @@ class DoppelcordClient(discord.Client):
         text: str,
         reply_threaded: bool,
     ) -> list[str]:
-        """Deliver a reply to Discord, splitting only if it exceeds 2,000 characters."""
+        """Deliver a reply to Discord, splitting if it exceeds 2,000 characters"""
         chunks = split_for_discord(text, limit=DISCORD_MAX_MESSAGE_LEN)
         if not chunks:
             raise ValueError("Cannot send an empty reply.")
